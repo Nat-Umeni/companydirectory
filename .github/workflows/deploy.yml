@@ -1,0 +1,44 @@
+name: Deploy companydirectory (prod & dev)
+
+on:
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+
+concurrency:
+  group: companydirectory-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set vars
+        run: |
+          TS="$(date +%Y%m%d%H%M%S)"
+          SHORT="${GITHUB_SHA::7}"
+          CHANNEL=$([ "${GITHUB_REF_NAME}" = "main" ] && echo prod || echo dev)
+          echo "TS=$TS" >> $GITHUB_ENV
+          echo "SHORT=$SHORT" >> $GITHUB_ENV
+          echo "CHANNEL=$CHANNEL" >> $GITHUB_ENV
+          echo "DEST=/home/mrnat/sites/portfolio/releases/companydirectory/$CHANNEL/$TS-$SHORT" >> $GITHUB_ENV
+
+      - name: Create release dir
+        run: mkdir -p "$DEST"
+
+      - name: Copy repo → release (exclude VCS/CI)
+        run: |
+          set -Eeuo pipefail
+          tar -C . \
+            --exclude '.git' --exclude '.github' --exclude '.gitignore' --exclude '.gitattributes' \
+            -cf - . | tar -C "$DEST" -xf -
+
+      - name: Flip current symlink (relative)
+        run: |
+          cd "/home/mrnat/sites/portfolio/releases/companydirectory/$CHANNEL"
+          ln -sfn "$(basename "$DEST")" current
+
+      - name: Ensure gateway up
+        run: docker compose -f /home/mrnat/sites/portfolio/docker-compose.yml -p portfolio up -d
